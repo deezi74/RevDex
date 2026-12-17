@@ -17,3 +17,7 @@
 -keep class kotlin.reflect.** { *; }
 # Room entities
 -keep class com.deezi.revdex.data.** { *; }
+# Only the SDK's JSON-schema helper (structured outputs, unused here) needs these desktop-Java classes.
+-dontwarn java.lang.reflect.AnnotatedType
+-dontwarn java.lang.reflect.AnnotatedParameterizedType
+-dontwarn com.github.victools.jsonschema.**
