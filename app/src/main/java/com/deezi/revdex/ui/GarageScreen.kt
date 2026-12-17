@@ -165,6 +165,7 @@ fun SourceTag(v: Vehicle) = when (v.source) {
     "SCAN_BADGE" -> Tag("Badge scan ${Fmt.pct(v.confidence)}", Neon.Violet)
     "SCAN_AI" -> Tag("AI scan ${Fmt.pct(v.confidence)}", Neon.Pink)
     "VIN" -> Tag("VIN decoded", Neon.Green)
+    "SCAN_TYPE" -> Tag("Type scan ${Fmt.pct(v.confidence)}", Neon.Amber)
     else -> Tag("Added by hand", Neon.Muted)
 }
 

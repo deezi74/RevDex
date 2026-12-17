@@ -43,7 +43,7 @@ fun SettingsScreen(app: RevDexApp, onBack: () -> Unit) {
     val s = app.settings
     val context = LocalContext.current
     var provider by remember { mutableStateOf(s.provider) }
-    var key by remember(provider) { mutableStateOf(s.apiKey(provider)) }
+    var key by remember(provider) { mutableStateOf(s.userKey(provider)) }
     var model by remember(provider) { mutableStateOf(s.model(provider)) }
     var autoAi by remember { mutableStateOf(s.autoAi) }
 
@@ -60,16 +60,16 @@ fun SettingsScreen(app: RevDexApp, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionTitle("AI photo identification (optional)")
             Text(
-                "Without AI, RevDex identifies cars on the phone by reading their badges, and exactly by VIN. " +
+                "Without AI, RevDex tells the vehicle type on the phone (car, pickup, SUV, ambulance…), reads badges for make and model, and decodes the VIN exactly. " +
                     "With your own API key, a scan that can't read a badge sends one photo to the provider you pick for a make, model and year estimate. " +
-                    "Each lookup is billed to your key by that provider.",
+                    "Google Gemini has a free tier: make a key at aistudio.google.com with no card. On the free tier Google may use the photos to improve its products. Claude and OpenAI bill each lookup to your key.",
                 color = Neon.Muted, fontSize = 13.sp,
             )
             Dropdown("Provider", AiIdentify.Provider.entries.map { it to it.label }, provider, Modifier.fillMaxWidth()) { provider = it }
             OutlinedTextField(
                 key, { key = it }, label = { Text("API key") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text(provider.keyHint) },
+                supportingText = { Text(if (s.builtInProvider == provider && key.isBlank()) "Using the key built into this app" else provider.keyHint) },
             )
             OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text("Default: ${provider.defaultModel}") })

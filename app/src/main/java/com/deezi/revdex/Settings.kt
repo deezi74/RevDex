@@ -18,14 +18,23 @@ class Settings(context: Context) {
         )
     }.getOrNull()
 
+    /** Provider of the key built into this APK (CI secret), if any. */
+    val builtInProvider: AiIdentify.Provider? =
+        if (BuildConfig.AI_KEY.isBlank()) null
+        else runCatching { AiIdentify.Provider.valueOf(BuildConfig.AI_PROVIDER.trim().uppercase()) }.getOrDefault(AiIdentify.Provider.GEMINI)
+
     var provider: AiIdentify.Provider
-        get() = runCatching { AiIdentify.Provider.valueOf(prefs.getString("provider", null) ?: "") }.getOrDefault(AiIdentify.Provider.CLAUDE)
+        get() = runCatching { AiIdentify.Provider.valueOf(prefs.getString("provider", null) ?: "") }
+            .getOrDefault(builtInProvider ?: AiIdentify.Provider.GEMINI)
         set(v) = prefs.edit().putString("provider", v.name).apply()
 
-    fun model(p: AiIdentify.Provider): String = prefs.getString("model_${p.name}", null)?.takeIf { it.isNotBlank() } ?: p.defaultModel
+    fun model(p: AiIdentify.Provider): String = prefs.getString("model_${p.name}", null)?.takeIf { it.isNotBlank() }
+        ?: BuildConfig.AI_MODEL.takeIf { p == builtInProvider && it.isNotBlank() } ?: p.defaultModel
     fun setModel(p: AiIdentify.Provider, m: String) = prefs.edit().putString("model_${p.name}", m.trim()).apply()
 
-    fun apiKey(p: AiIdentify.Provider): String = secure?.getString("key_${p.name}", null) ?: ""
+    /** The key you typed in Settings, else the built-in one for that provider. */
+    fun apiKey(p: AiIdentify.Provider): String = userKey(p).ifBlank { if (p == builtInProvider) BuildConfig.AI_KEY else "" }
+    fun userKey(p: AiIdentify.Provider): String = secure?.getString("key_${p.name}", null) ?: ""
     fun setApiKey(p: AiIdentify.Provider, key: String) { secure?.edit()?.putString("key_${p.name}", key.trim())?.apply() }
 
     /** True when the selected provider has a key, so camera scans can fall back to AI. */

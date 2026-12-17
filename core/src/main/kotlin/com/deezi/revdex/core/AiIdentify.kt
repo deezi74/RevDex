@@ -30,11 +30,13 @@ object AiIdentify {
     enum class Provider(val label: String, val defaultModel: String, val keyHint: String) {
         CLAUDE("Claude (Anthropic)", "claude-opus-5-5", "Key from console.anthropic.com"),
         OPENAI("OpenAI", "gpt-4o-mini", "Key from platform.openai.com"),
-        GEMINI("Google Gemini", "gemini-2.0-flash", "Key from aistudio.google.com"),
+        GEMINI("Google Gemini (free tier)", "gemini-3.5-flash-lite", "Free key from aistudio.google.com, no card needed"),
     }
 
     data class Result(
         val isVehicle: Boolean,
+        /** Kind of vehicle, e.g. "Ambulance", "Pickup truck". */
+        val type: String?,
         val make: String?,
         val model: String?,
         val yearFrom: Int?,
@@ -57,8 +59,10 @@ object AiIdentify {
 
     const val PROMPT = """Identify the main vehicle in this photo.
 Reply with one JSON object and nothing else, using these keys:
-{"is_vehicle": true|false, "make": string|null, "model": string|null, "year_from": int|null, "year_to": int|null,
+{"is_vehicle": true|false, "type": string|null, "make": string|null, "model": string|null, "year_from": int|null, "year_to": int|null,
  "trim": string|null, "body": string|null, "color": string|null, "confidence": number 0-1, "notes": string|null}
+"type" is the kind of vehicle in plain words (e.g. "Ambulance", "Pickup truck", "Sedan", "SUV").
+For a work vehicle such as an ambulance, give the make and model of the chassis it is built on.
 Give a year range for the generation you see. Use null for anything you can't tell, and set confidence honestly:
 below 0.5 if you are guessing between models. "notes" is one short sentence on what you based it on."""
 
@@ -166,6 +170,7 @@ below 0.5 if you are guessing between models. "notes" is one short sentence on w
         val conf = (o["confidence"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
         return Result(
             isVehicle = s("is_vehicle")?.toBooleanStrictOrNull() ?: (s("make") != null),
+            type = s("type"),
             make = s("make")?.let { Nhtsa.titleCase(it) },
             model = s("model"),
             yearFrom = i("year_from"),

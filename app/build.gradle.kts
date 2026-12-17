@@ -18,6 +18,14 @@ android {
         vectorDrawables { useSupportLibrary = true }
         // 64-bit phones, tablets and Chromebooks only; keeps the APK small.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+
+        // Optional built-in AI key for photo identification, from the CI secrets REVDEX_AI_KEY,
+        // REVDEX_AI_PROVIDER (CLAUDE, OPENAI or GEMINI) and REVDEX_AI_MODEL. Empty means none.
+        // Anyone with the APK can extract it, so only use it for your own copy.
+        fun q(s: String?) = "\"" + (s ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        buildConfigField("String", "AI_KEY", q(System.getenv("REVDEX_AI_KEY")))
+        buildConfigField("String", "AI_PROVIDER", q(System.getenv("REVDEX_AI_PROVIDER")))
+        buildConfigField("String", "AI_MODEL", q(System.getenv("REVDEX_AI_MODEL")))
     }
 
     signingConfigs {
@@ -44,7 +52,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    androidResources { noCompress += "tflite" }
     packaging {
         resources.excludes += listOf(
             "/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*",
@@ -89,6 +98,7 @@ dependencies {
     implementation("androidx.camera:camera-view:$camerax")
     implementation("com.google.mlkit:object-detection:17.0.2")
     implementation("com.google.mlkit:image-labeling:17.0.9")
+    implementation("com.google.mlkit:image-labeling-custom:17.0.3")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 

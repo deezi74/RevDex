@@ -18,6 +18,9 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeler
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.google.mlkit.common.model.LocalModel
+import com.google.mlkit.vision.label.custom.CustomImageLabelerOptions
+import com.deezi.revdex.core.VehicleTypes
 import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.ObjectDetector
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
@@ -35,6 +38,8 @@ data class FrameResult(
     val box: Rect?,
     val vehicleLabel: String?,
     val vehicleScore: Float,
+    /** Vehicle-type labels from the on-device ImageNet model (label -> score). */
+    val typeScores: Map<String, Float> = emptyMap(),
     val badge: Badges.Match?,
     val vins: List<String>,
     val vinFromBarcode: Boolean,
@@ -61,6 +66,15 @@ class CarAnalyzer(
     private val labeler: ImageLabeler = ImageLabeling.getClient(
         ImageLabelerOptions.Builder().setConfidenceThreshold(0.45f).build()
     )
+    /** EfficientNet-Lite0 (ImageNet) bundled in assets: knows ambulance, pickup, minivan, jeep and more. */
+    private val typeLabeler: ImageLabeler? = runCatching {
+        ImageLabeling.getClient(
+            CustomImageLabelerOptions.Builder(LocalModel.Builder().setAssetFilePath("vehicle_type.tflite").build())
+                .setConfidenceThreshold(0.03f)
+                .setMaxResultCount(8)
+                .build()
+        )
+    }.getOrNull()
     private val text: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val barcodes: BarcodeScanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
@@ -86,13 +100,18 @@ class CarAnalyzer(
             ScanMode.CAR -> {
                 val objTask = detector.process(image)
                 val labelTask = labeler.process(image)
+                val typeTask = typeLabeler?.process(image) ?: Tasks.forResult(emptyList<com.google.mlkit.vision.label.ImageLabel>())
                 val textTask = text.process(image)
-                Tasks.whenAllComplete(objTask, labelTask, textTask).addOnCompleteListener {
+                Tasks.whenAllComplete(objTask, labelTask, typeTask, textTask).addOnCompleteListener {
                     try {
                         val objs = objTask.resultOrNull().orEmpty()
                         val box = objs.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }?.boundingBox
                         val labels = labelTask.resultOrNull().orEmpty()
+                        val types = typeTask.resultOrNull().orEmpty()
+                            .filter { VehicleTypes.isVehicleLabel(it.text) }
+                            .associate { it.text to it.confidence }
                         val vehicle = labels.filter { it.text.lowercase() in VEHICLE_LABELS }.maxByOrNull { it.confidence }
+                        val typeHit = types.maxByOrNull { it.value }?.takeIf { it.value >= 0.25f }
                         val badgeText = textTask.resultOrNull()?.textBlocks.orEmpty()
                             .flatMap { it.lines }
                             .filter { line ->
@@ -100,8 +119,10 @@ class CarAnalyzer(
                                 box == null || Rect(box).apply { inset(-width() / 10, -height() / 10) }.contains(b.centerX(), b.centerY())
                             }
                             .joinToString("\n") { it.text }
-                        val badge = if (vehicle != null || box != null) Badges.match(badgeText) else null
-                        onResult(FrameResult(w, h, box, vehicle?.text, vehicle?.confidence ?: 0f, badge, emptyList(), false, bitmap))
+                        val badge = if (vehicle != null || typeHit != null || box != null) Badges.match(badgeText) else null
+                        val seenLabel = vehicle?.text ?: typeHit?.key
+                        val seenScore = vehicle?.confidence ?: typeHit?.value ?: 0f
+                        onResult(FrameResult(w, h, box, seenLabel, seenScore, types, badge, emptyList(), false, bitmap))
                     } finally {
                         proxy.close()
                     }
@@ -115,7 +136,7 @@ class CarAnalyzer(
                         val fromCode = codeTask.resultOrNull().orEmpty().mapNotNull { it.rawValue?.let(Vin::fromBarcode) }.distinct()
                         val fromText = textTask.resultOrNull()?.text?.let(Vin::findInText).orEmpty()
                         val vins = (fromCode + fromText).distinct()
-                        onResult(FrameResult(w, h, null, null, 0f, null, vins, fromCode.isNotEmpty(), bitmap))
+                        onResult(FrameResult(w, h, null, null, 0f, emptyMap(), null, vins, fromCode.isNotEmpty(), bitmap))
                     } finally {
                         proxy.close()
                     }
@@ -125,7 +146,7 @@ class CarAnalyzer(
     }
 
     fun close() {
-        detector.close(); labeler.close(); text.close(); barcodes.close()
+        detector.close(); labeler.close(); typeLabeler?.close(); text.close(); barcodes.close()
     }
 
     companion object {

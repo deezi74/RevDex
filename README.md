@@ -8,6 +8,7 @@ Not affiliated with Rockstar Games; no game names, logos or art are used.
 
 | Area | What it does |
 |---|---|
+| **Vehicle type, offline** | On-device EfficientNet-Lite0 (ImageNet, Apache 2.0) names the kind of vehicle: car, pickup, SUV, minivan, ambulance, police vehicle, fire truck, bus, box truck, tow truck, semi, RV, taxi, limo, sports car and more. |
 | **Car scan** | Live camera with a glowing outline around the detected vehicle and a segmented scan bar. Identifies make/model by reading badges on-device (ML Kit OCR + 300-model dictionary), with an honest confidence score. Optional AI photo ID with your own key (Claude, OpenAI or Gemini). |
 | **VIN scan** | Reads VIN barcodes (Code 39/128, PDF417, Data Matrix, QR) and printed VINs, validates the check digit, decodes year/make/model/trim/engine/drive with NHTSA vPIC (free, no key). Or type it. |
 | **Garages** | Any number of garages: *My cars* (maintenance tracking), *Spotted* (cars you scanned), *Dream cars*. Photos, VIN, plate, specs, notes. |
@@ -19,7 +20,7 @@ Not affiliated with Rockstar Games; no game names, logos or art are used.
 
 - **Exact:** VIN scan/typing → year, make, model, trim, engine, drive (U.S.-market vehicles; vPIC coverage for others varies).
 - **Good, offline:** badge reading → make + model when a model badge is readable (best from behind, ~1–4 m, decent light). Everyday-word models (Pilot, Edge, Escape…) require the make badge too, to avoid false hits. No year/trim.
-- **Estimate, online:** AI photo ID (needs your API key; each lookup billed by your provider) → make, model, year range, body, color, with the model's own confidence.
+- **Estimate, online:** AI photo ID (Gemini has a free tier; Claude/OpenAI bill per lookup). Put a key in Settings, or build one in with the repo secrets `REVDEX_AI_KEY` + `REVDEX_AI_PROVIDER` (`GEMINI`, `CLAUDE` or `OPENAI`) for your own copy; a key built into an APK can be extracted, so don't share that APK. → make, model, year range, body, color, with the model's own confidence.
 - **Not possible from a photo:** exact year/trim/engine without the VIN; logo-only recognition offline (there is no openly licensed on-device make/model classifier).
 
 ## Directory structure

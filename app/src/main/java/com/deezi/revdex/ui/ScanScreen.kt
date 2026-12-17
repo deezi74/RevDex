@@ -93,6 +93,7 @@ import com.deezi.revdex.core.AiIdentify
 import com.deezi.revdex.core.Badges
 import com.deezi.revdex.core.Nhtsa
 import com.deezi.revdex.core.Vin
+import com.deezi.revdex.core.VehicleTypes
 import com.deezi.revdex.data.Garage
 import com.deezi.revdex.data.ScanLog
 import com.deezi.revdex.data.Vehicle
@@ -124,11 +125,15 @@ data class ScanOutcome(
     val vin: String? = null,
     val decode: Nhtsa.VinDecode? = null,
     val photo: Bitmap? = null,
+    /** Kind of vehicle (e.g. "Ambulance") from the on-device model or the AI. */
+    val vehicleType: String? = null,
+    val typeConfidence: Double? = null,
 ) {
-    val known: Boolean get() = make != null
+    val known: Boolean get() = make != null || vehicleType != null
     val title: String get() = when {
-        make == null -> "Vehicle not identified"
-        else -> listOfNotNull(yearText, make, model).joinToString(" ")
+        make != null -> listOfNotNull(yearText, make, model).joinToString(" ")
+        vehicleType != null -> vehicleType
+        else -> "Vehicle not identified"
     }
     val yearText: String? get() = when {
         yearFrom == null -> null
@@ -172,6 +177,8 @@ fun ScanScreen(
     var typeVin by remember { mutableStateOf(false) }
     val badgeReads = remember { mutableStateListOf<Badges.Match>() }
     val vinVotes = remember { mutableStateMapOf<String, Int>() }
+    val typeTotals = remember { mutableStateMapOf<String, Double>() }
+    var typeFrames by remember { mutableStateOf(0) }
     val spotted by dao.scanCount().collectAsState(initial = 0)
 
     val analyzer = remember { CarAnalyzer(mode = { mode }, onResult = { frame = it }) }
@@ -180,6 +187,7 @@ fun ScanScreen(
     fun reset() {
         phase = Phase.SEARCHING; progress = 0f; outcome = null; pendingFinish = false
         badgeReads.clear(); vinVotes.clear(); lastBitmap = null
+        typeTotals.clear(); typeFrames = 0
     }
 
     fun deliver(o: ScanOutcome) {
@@ -214,8 +222,13 @@ fun ScanScreen(
         phase = Phase.IDENTIFYING
         val vote = Badges.vote(badgeReads.toList())
         val photo = lastBitmap
+        val tg = if (typeFrames > 0) VehicleTypes.classify(typeTotals.mapValues { it.value / typeFrames }) else null
+        val tType = tg?.type
+        val tConf = tg?.confidence
+        val typeNote = tg?.let { " On-device type check: ${it.type} (${Fmt.pct(it.confidence)})." } ?: ""
         if (vote?.model != null && vote.confidence >= 0.6) {
             deliver(ScanOutcome(vote.make, vote.model, confidence = vote.confidence, method = "SCAN_BADGE", photo = photo,
+                vehicleType = tType, typeConfidence = tConf,
                 detail = "Read the \"${vote.matchedText}\" badge on the car. Year and trim need the VIN."))
             return
         }
@@ -232,21 +245,25 @@ fun ScanScreen(
                     if (ai != null && ai.isVehicle && ai.make != null) ScanOutcome(
                         ai.make, ai.model, ai.yearFrom, ai.yearTo, ai.trim, ai.body, ai.color, ai.confidence, "SCAN_AI",
                         "${provider.label} estimate from the photo" + (ai.notes?.let { ": $it" } ?: "."), photo = photo,
+                        vehicleType = ai.type ?: tType, typeConfidence = if (ai.type != null) ai.confidence else tConf,
                     ) else ScanOutcome(
                         vote?.make, null, confidence = vote?.confidence, method = if (vote != null) "SCAN_BADGE" else "NONE", photo = photo,
-                        detail = r.exceptionOrNull()?.let { "AI lookup failed: ${it.message?.take(160)}" }
-                            ?: "The AI couldn't tell which vehicle this is.",
+                        vehicleType = ai?.type ?: tType, typeConfidence = tConf,
+                        detail = (r.exceptionOrNull()?.let { "AI lookup failed: ${it.message?.take(160)}" }
+                            ?: "The AI couldn't tell the make and model.") + typeNote,
                     )
                 )
             }
             return
         }
         deliver(
-            ScanOutcome(vote?.make, null, confidence = vote?.confidence, method = if (vote != null) "SCAN_BADGE" else "NONE", photo = photo,
+            ScanOutcome(vote?.make, null, confidence = vote?.confidence ?: tConf, method = if (vote != null) "SCAN_BADGE" else if (tg != null) "SCAN_TYPE" else "NONE",
+                photo = photo, vehicleType = tType, typeConfidence = tConf,
                 detail = when {
-                    vote != null -> "Read the \"${vote.matchedText}\" badge, but not the model name. Get closer to the trunk badge, scan the VIN, or turn on AI ID in Settings."
-                    else -> "No badge was readable. Get within a few feet of the rear badge, scan the VIN, or turn on AI ID in Settings for photo identification."
-                })
+                    vote != null -> "Read the \"${vote.matchedText}\" badge, but not the model name.$typeNote"
+                    tg != null -> "Vehicle type identified on the phone."
+                    else -> "Couldn't tell what this is. Fill more of the screen with the vehicle and try again."
+                } + " For make, model and years, add a free Gemini key in Settings (photo AI), get close to the rear badge, or scan the VIN.")
         )
     }
 
@@ -268,6 +285,10 @@ fun ScanScreen(
                 val seen = f.vehicleLabel != null
                 progress = if (seen) progress + dt / 2600f else max(0f, progress - dt / 5000f)
                 f.badge?.let { badgeReads += it }
+                if (f.typeScores.isNotEmpty() || f.vehicleLabel != null) {
+                    f.typeScores.forEach { (k, v) -> typeTotals[k] = (typeTotals[k] ?: 0.0) + v }
+                    typeFrames += 1
+                }
                 if (progress > 0.45f && lastBitmap == null) analyzer.wantBitmap.set(true)
                 if (progress > 0.9f && f.bitmap == null) analyzer.wantBitmap.set(true)
                 if (progress >= 1f) { progress = 1f; finishCar() }
@@ -442,13 +463,14 @@ fun ScanScreen(
 
 fun ScanOutcome.toVehicle(garageId: Long, photoPath: String? = null) = Vehicle(
     garageId = garageId,
+    nickname = if (make == null && decode == null) vehicleType else null,
     year = decode?.year ?: yearFrom?.takeIf { yearTo == null || yearTo == yearFrom },
     make = decode?.make ?: make,
     model = decode?.model ?: model,
     trim = decode?.trim ?: trim,
     vin = vin,
     color = color,
-    bodyClass = decode?.bodyClass ?: body,
+    bodyClass = decode?.bodyClass ?: body ?: vehicleType,
     engine = decode?.engine,
     fuel = decode?.fuel,
     drive = decode?.drive,
@@ -577,7 +599,8 @@ private fun ResultCard(
             }
             Column(Modifier.weight(1f)) {
                 Text(o.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-                listOfNotNull(o.trim, o.body, o.color).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
+                listOfNotNull(o.vehicleType?.takeIf { o.make != null }, o.trim, o.body?.takeIf { it != o.vehicleType }, o.color)
+                    .joinToString(" · ").takeIf { it.isNotBlank() }?.let {
                     Text(it, color = Neon.Muted, fontSize = 13.sp)
                 }
                 o.vin?.let { Text("VIN $it", color = Neon.Cyan, fontSize = 12.sp) }
@@ -615,8 +638,8 @@ private fun ResultCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan),
                 ) { Text("Save") }
-                OutlinedButton(onClick = { onEdit(garageId) }) { Text("Edit first") }
-                TextButton(onClick = onAgain) { Text("Scan again") }
+                OutlinedButton(onClick = onAgain) { Text("Don't save") }
+                TextButton(onClick = { onEdit(garageId) }) { Text("Edit") }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -625,10 +648,10 @@ private fun ResultCard(
                 TextButton(onClick = { onEdit(garageId) }) { Text("Enter by hand") }
             }
         }
-        if (o.method != "VIN" && o.method != "SCAN_AI" && app.settings.aiReady && (o.photo != null)) {
+        if (o.method != "VIN" && o.method != "SCAN_AI" && o.model == null && app.settings.aiReady && (o.photo != null)) {
             TextButton(onClick = onTryAi) { Text("Ask AI (${app.settings.provider.label})") }
         }
-        if (o.method == "SCAN_BADGE" || o.method == "SCAN_AI") {
+        if (o.method == "SCAN_BADGE" || o.method == "SCAN_AI" || o.method == "SCAN_TYPE") {
             TextButton(onClick = onScanVin) { Text("Scan the VIN for exact year, trim and engine") }
         }
     }
