@@ -237,10 +237,11 @@ fun ScanScreen(
             scope.launch {
                 val r = runCatching {
                     withContext(Dispatchers.IO) {
-                        AiIdentify.identify(Images.jpeg(photo), provider, settings.apiKey(provider), settings.model(provider))
+                        AiIdentify.identify(Images.jpeg(photo, 1536, 85), provider, settings.apiKey(provider), settings.model(provider))
                     }
                 }
                 val ai = r.getOrNull()
+                ai?.modelUsed?.let { if (it != settings.model(provider)) settings.setModel(provider, it) }
                 deliver(
                     if (ai != null && ai.isVehicle && ai.make != null) ScanOutcome(
                         ai.make, ai.model, ai.yearFrom, ai.yearTo, ai.trim, ai.body, ai.color, ai.confidence, "SCAN_AI",
@@ -249,7 +250,7 @@ fun ScanScreen(
                     ) else ScanOutcome(
                         vote?.make, null, confidence = vote?.confidence, method = if (vote != null) "SCAN_BADGE" else "NONE", photo = photo,
                         vehicleType = ai?.type ?: tType, typeConfidence = tConf,
-                        detail = (r.exceptionOrNull()?.let { "AI lookup failed: ${it.message?.take(160)}" }
+                        detail = (r.exceptionOrNull()?.let { "Photo AI: ${(it as? AiIdentify.AiException)?.message ?: "lookup failed. Try again."}" }
                             ?: "The AI couldn't tell the make and model.") + typeNote,
                     )
                 )
@@ -425,11 +426,12 @@ fun ScanScreen(
                         val provider = settings.provider
                         scope.launch {
                             val r = runCatching { withContext(Dispatchers.IO) {
-                                AiIdentify.identify(Images.jpeg(photo), provider, settings.apiKey(provider), settings.model(provider)) } }
+                                AiIdentify.identify(Images.jpeg(photo, 1536, 85), provider, settings.apiKey(provider), settings.model(provider)) } }
                             val ai = r.getOrNull()
+                            ai?.modelUsed?.let { if (it != settings.model(provider)) settings.setModel(provider, it) }
                             deliver(if (ai?.make != null) ScanOutcome(ai.make, ai.model, ai.yearFrom, ai.yearTo, ai.trim, ai.body, ai.color,
                                 ai.confidence, "SCAN_AI", "${provider.label} estimate from the photo" + (ai.notes?.let { ": $it" } ?: "."), photo = photo)
-                            else o.copy(detail = r.exceptionOrNull()?.message?.let { "AI lookup failed: ${it.take(160)}" } ?: "The AI couldn't tell either."))
+                            else o.copy(detail = r.exceptionOrNull()?.let { "Photo AI: ${(it as? AiIdentify.AiException)?.message ?: "lookup failed. Try again."}" } ?: "The AI couldn't tell either."))
                         }
                     }
                 },

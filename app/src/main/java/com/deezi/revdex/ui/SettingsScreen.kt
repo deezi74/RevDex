@@ -72,7 +72,7 @@ fun SettingsScreen(app: RevDexApp, onBack: () -> Unit) {
                 supportingText = { Text(if (s.builtInProvider == provider && key.isBlank()) "Using the key built into this app" else provider.keyHint) },
             )
             OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Default: ${provider.defaultModel}") })
+                supportingText = { Text("Leave as is to use ${provider.defaultModel}. If a model is retired, RevDex switches to a current one by itself.") })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Use AI automatically when no badge is readable", Modifier.weight(1f))
                 Switch(autoAi, { autoAi = it })
@@ -93,6 +93,7 @@ fun SettingsScreen(app: RevDexApp, onBack: () -> Unit) {
             }) { Text("Check reminders now") }
 
             SectionTitle("About")
+            Text("RevDex ${com.deezi.revdex.BuildConfig.VERSION_NAME}", fontSize = 13.sp)
             Text(
                 "RevDex is a fan-made car scanner and garage app. It is not affiliated with Rockstar Games or any game. " +
                     "VIN decoding and recalls come from the U.S. NHTSA (vPIC and Recalls APIs). The history report contains only what you log.",

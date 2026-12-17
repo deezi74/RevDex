@@ -28,9 +28,15 @@ class Settings(context: Context) {
             .getOrDefault(builtInProvider ?: AiIdentify.Provider.GEMINI)
         set(v) = prefs.edit().putString("provider", v.name).apply()
 
-    fun model(p: AiIdentify.Provider): String = prefs.getString("model_${p.name}", null)?.takeIf { it.isNotBlank() }
+    /** Your saved model name, unless it's one that's been shut down; else the built-in or default one. */
+    fun model(p: AiIdentify.Provider): String = prefs.getString("model_${p.name}", null)?.takeIf { it.isNotBlank() && it !in AiIdentify.RETIRED }
         ?: BuildConfig.AI_MODEL.takeIf { p == builtInProvider && it.isNotBlank() } ?: p.defaultModel
-    fun setModel(p: AiIdentify.Provider, m: String) = prefs.edit().putString("model_${p.name}", m.trim()).apply()
+    /** Saving the default (or nothing) clears the override, so future default updates apply. */
+    fun setModel(p: AiIdentify.Provider, m: String) {
+        val t = m.trim()
+        if (t.isEmpty() || t == p.defaultModel) prefs.edit().remove("model_${p.name}").apply()
+        else prefs.edit().putString("model_${p.name}", t).apply()
+    }
 
     /** The key you typed in Settings, else the built-in one for that provider. */
     fun apiKey(p: AiIdentify.Provider): String = userKey(p).ifBlank { if (p == builtInProvider) BuildConfig.AI_KEY else "" }

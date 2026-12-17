@@ -4,8 +4,12 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** A non-2xx reply; the body is kept for error mapping but never shown raw to the user. */
+class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
+
 internal object Http {
-    fun get(url: String, timeoutMs: Int = 15_000): String = request("GET", url, null, emptyMap(), timeoutMs)
+    fun get(url: String, timeoutMs: Int = 15_000, headers: Map<String, String> = emptyMap()): String =
+        request("GET", url, null, headers, timeoutMs)
 
     fun postJson(url: String, body: String, headers: Map<String, String>, timeoutMs: Int = 60_000): String =
         request("POST", url, body, headers + ("Content-Type" to "application/json"), timeoutMs)
@@ -26,7 +30,7 @@ internal object Http {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("HTTP $code: ${text.take(300)}")
+            if (code !in 200..299) throw HttpError(code, text.take(2000))
             return text
         } finally {
             conn.disconnect()
